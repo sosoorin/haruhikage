@@ -20,6 +20,9 @@ dist/
 .project
 .settings/
 
+# AI Agents
+.claude/settings.local.json
+
 # OS
 .DS_Store
 Thumbs.db
