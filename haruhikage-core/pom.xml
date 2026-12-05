@@ -14,7 +14,7 @@
     <packaging>jar</packaging>
 
     <name>Haruhikage Core</name>
-    <description>Lightweight desktop shell (native window, OS WebView, tray/menu/dialogs, custom local protocol, and JS-Java IPC) with zero Spring dependency.</description>
+    <description>Lightweight desktop shell (native window, OS WebView, tray/menu/dialogs, and JS-Java IPC).</description>
 
     <dependencies>
         <dependency>
@@ -36,5 +36,41 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- GUI smoke tests open real windows; they run only under -Pgui -->
+                    <excludedGroups>gui</excludedGroups>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>gui</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <groups>gui</groups>
+                            <excludedGroups combine.self="override"/>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
