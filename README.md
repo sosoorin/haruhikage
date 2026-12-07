@@ -2,30 +2,32 @@
 
 **Bring Sunlight to Spring.**
 
-Build native desktop apps with seamless Java / Spring Boot and Web frontend fusion.
+Turn Java / Spring Boot web applications into native desktop apps — rendered by the OS-native WebView, with no bundled Chromium.
 
 > *"なんで春日影やったの！？"* — Inspired by [MyGo](https://github.com/egoist/mygo).
 >
-> **Status:** v0.1 macOS MVP complete; v0.2 in planning.
+> **Status:** v0.1 macOS MVP complete (validated with ani-rss); v0.1.1 (macOS deliverable packaging & benchmarks) in progress.
 > **Requirements:** JDK 25+, Spring Boot 4.x, Maven 3.9+.
 
 ---
 
 ## Architecture & Modules
 
-Haruhikage separates its lightweight native desktop shell from first-class Spring Boot integration:
+Haruhikage separates its lightweight native desktop shell from first-class Spring Boot integration. The table marks what each module ships today and what is still planned.
 
 | Module | Purpose |
 | :--- | :--- |
-| **`haruhikage-core`** | Lightweight desktop shell: native window management, OS WebView (`WKWebView` / `WebView2` / `WebKitGTK`), system tray, menus, native dialogs, and bidirectional JS ↔ Java IPC. |
-| **`haruhikage-spring-boot-starter`** | First-class Spring Boot integration: non-blocking startup orchestration (instant UI window on the main thread while Spring Boot boots on a background virtual thread), automatic local port discovery (defaults to `127.0.0.1:0` when unset while respecting configured ports), and `@DesktopService` typed RPC. |
-| **`haruhikage-cli` (`haru`)** | Developer CLI for hot-reload development, TypeScript client generation, and native packaging (`haru dev`, `haru generate`, `haru build`). |
+| **`haruhikage-core`** | Native desktop shell. Today (macOS): `NSWindow` + `WKWebView`, lifecycle, and the navigation policy, with a headless fallback on other platforms. Planned: Windows and Linux backends, tray, menu and dialog APIs (`v0.2`); JS ↔ Java IPC (`v0.3`). |
+| **`haruhikage-spring-boot-starter`** | Spring Boot integration. Today: `HaruSpring.run(...)` opens the window on the main thread, boots Spring on a background virtual thread, discovers the bound port, and closes the context on exit. Planned: `@DesktopService` typed RPC (`v0.3`). |
+| **`haruhikage-cli` (`haru`)** | Developer CLI. Today: module skeleton, no commands yet. Planned: `haru build` (`v0.1.1`); `haru dev` and `haru generate` (`v0.3`). |
 
 ---
 
-## Target API Preview
+## Available Today (`v0.1`)
 
 ### 1. Spring Boot Integration
+
+Two files turn an existing Spring Boot web app into a desktop app — the same change validated end-to-end with [ani-rss](https://github.com/wushuo894/ani-rss):
 
 ```java
 @SpringBootApplication
@@ -35,47 +37,75 @@ public class MyDesktopApp {
         // while booting the Spring context on a background virtual thread.
         HaruSpring.run(MyDesktopApp.class, args, win -> win
             .title("My Spring App")
-            .size(1200, 800)
-            .splash("/splash.html")
-        );
-    }
-}
-
-@DesktopService
-public class GreeterService {
-    public String greet(String name) {
-        return "Hello from Spring, " + name;
+            .size(1200, 800));
     }
 }
 ```
 
-### 2. Standalone Core
+```bash
+java -XstartOnFirstThread --enable-native-access=ALL-UNNAMED -jar my-app.jar
+```
+
+On macOS today both flags are required: `-XstartOnFirstThread` puts the JVM on the UI main thread, and `--enable-native-access=ALL-UNNAMED` allows the native calls. Bundling them into the app is part of `haru build` (`v0.1.1`).
+
+What works today:
+
+- A native window hosting the system WebView, with cookies and `localStorage` persisted across launches.
+- Same-origin links stay in the window; external and new-window links open in the OS default browser.
+- Closing the last window or quitting the app closes the Spring context.
+- Without a native shell (other platforms, or `haruhikage.headless=true`), `HaruSpring.run(...)` behaves exactly like `SpringApplication.run(...)`.
+
+See [`docs/spring-boot-starter.md`](./docs/spring-boot-starter.md) for defaults, the thread model, and exit behavior.
+
+### 2. Standalone Core (no Spring)
 
 ```java
 public class Main {
-    public static class Greeter {
-        public String greet(String name) {
-            return "Hello, " + name;
-        }
-    }
-
     public static void main(String[] args) {
-        Haru.bind(new Greeter());
-
         Haru.app()
             .whenReady(() -> Haru.newWindow(WindowOptions.builder()
                 .title("Hello App")
                 .size(1024, 720)
-                .url("/")
+                .url("http://127.0.0.1:8080/")
                 .build()))
             .run();
     }
 }
 ```
 
-### 3. Generated TypeScript Client
+See [`docs/core.md`](./docs/core.md) for the public API, the threading model, and the navigation policy.
+
+---
+
+## Benchmark Snapshot (`ani-rss` on macOS arm64)
+
+ani-rss 3.3.3 (a Spring Boot 4.2 web app) on an Apple M3 Pro with Liberica JDK 25.0.5.1. Median of 3 cold starts from an empty config; memory sampled 20 s after the first HTTP 200. WebKit renders pages in separate helper processes, whose memory comes on top of the JVM's — JVM RSS alone is not the app's whole footprint.
+
+| Setup | First HTTP 200 | JVM RSS (idle) | WebKit helpers (idle) |
+| :--- | :--- | :--- | :--- |
+| Plain `java -jar` (no window) | 1507 ms | 288 MiB | — |
+| Haruhikage, default fat JAR | 1783 ms | 403 MiB | 126 MiB |
+| Haruhikage + AOT cache + G1 periodic GC (extracted layout) | 990 ms | 351 MiB | 125 MiB |
+| Packaged `.app` (`jlink` runtime + `jpackage`) | 1634 ms | 396 MiB | 126 MiB |
+
+Packaged sizes: `.app` 136.1 MiB (142.7 MB) and `.dmg` 105.7 MiB (110.8 MB), built on an 80 MiB trimmed runtime (the full JDK is 451 MiB). The packaged app gains the same from an AOT cache (993 ms), at about 80 MiB of extra size.
+
+Method, all configurations, package sizes, and caveats: [`docs/validation/ani-rss-benchmark.md`](./docs/validation/ani-rss-benchmark.md).
+
+---
+
+## Planned Workflow & APIs
+
+All of the following is planned; none of it ships yet.
+
+```bash
+haru build           # v0.1.1 — macOS .app / .dmg via jlink & jpackage
+haru dev             # v0.3 — native window with frontend HMR
+haru generate        # v0.3 — typed TypeScript bindings for Java services
+```
 
 ```ts
+// v0.3 — generated by `haru generate` from @DesktopService beans
 import { GreeterService } from "./haru";
 
 const message = await GreeterService.greet("Ada");
@@ -83,23 +113,12 @@ const message = await GreeterService.greet("Ada");
 
 ---
 
-## Planned CLI Workflow
-
-```bash
-haru dev             # Start the native window with frontend HMR
-haru generate        # Generate typed TypeScript bindings for Java services
-haru build           # Package native installers via jlink & jpackage
-```
-
----
-
 ## Roadmap
 
-- **v0.1 — Seamless Fusion (macOS MVP):** Native `NSWindow` + `WKWebView` + `HaruSpring.run(...)` turning a real Spring Boot + Web app (validated end-to-end with [ani-rss](https://github.com/wushuo894/ani-rss); see the [validation report](./docs/validation/ani-rss.md)) into a single macOS desktop app.
-- **v0.2 — Transparent Port Proxy, Typed IPC & Packaging:** In-app virtual-origin proxy (fixed frontend origin transparently routed to dynamic backend ports), bidirectional JS ↔ Java bridge (`@DesktopService` + TypeScript client), built-in default application menu on macOS (standard quit/edit/window shortcuts), and `haru` CLI (`dev` / `build`).
-- **v0.3 — Cross-Platform & Desktop APIs:** Windows (`WebView2`), Linux (`WebKitGTK`), desktop essentials (tray, menu API, dialogs, WebView downloads, single-instance lock, and in-app relaunch), and a background-resident mode: closing the last window keeps the app and Spring running until the user quits from the tray.
-- **Future — Self-Update:** Signed in-app update support, to be designed and scheduled once `haru build` native installer packaging is in place.
-- **Future — Native UI:** Optional native UI rendering engine alongside WebView windows.
+- **v0.1 — macOS Fusion MVP (Done):** Native `NSWindow` + `WKWebView` + `HaruSpring.run(...)` turning a real Spring Boot + Web app (validated end-to-end with [ani-rss](https://github.com/wushuo894/ani-rss); see the [validation report](./docs/validation/ani-rss.md)) into a single macOS desktop app.
+- **v0.1.1 — macOS Deliverable Packaging & Benchmarks (in progress):** Default macOS application menu (⌘Q / ⌘W / ⌘C / ⌘V / ⌘A), a startup transition without a blank window (optional splash), WebView downloads, `haru build` for macOS `.app` / `.dmg` with signing, JDK 25 AOT cache and desktop JVM tuning, and a reproducible benchmark.
+- **v0.2 — Cross-Platform & Resident Desktop Apps:** Windows (`WebView2`) and Linux (`WebKitGTK`) backends, `haru build` on all three platforms, system tray and a background-resident mode, single-instance lock, in-app relaunch, native dialog and menu APIs, and the transparent virtual-origin proxy (a fixed frontend origin for apps that run on dynamic ports).
+- **v0.3 — New-App DX & Self-Update:** `@DesktopService` typed RPC with a `haru generate` TypeScript client, the `haru dev` hot-reload workflow, and signed self-update built on `haru build` artifacts.
 
 ---
 
@@ -107,7 +126,8 @@ haru build           # Package native installers via jlink & jpackage
 
 - [`docs/core.md`](./docs/core.md) — `haruhikage-core` architecture, threading model, navigation policy, and macOS JVM flags (zh-CN).
 - [`docs/spring-boot-starter.md`](./docs/spring-boot-starter.md) — `HaruSpring.run(...)` usage, desktop defaults, exit behavior, and fallback mode (zh-CN).
-- [`docs/validation/ani-rss.md`](./docs/validation/ani-rss.md) — v0.1 end-to-end validation with ani-rss, reproducible steps, acceptance evidence, and known limitations (zh-CN).
+- [`docs/validation/ani-rss.md`](./docs/validation/ani-rss.md) — v0.1 end-to-end validation with ani-rss: reproducible steps, acceptance evidence, and known limitations (zh-CN).
+- [`docs/validation/ani-rss-benchmark.md`](./docs/validation/ani-rss-benchmark.md) — ani-rss baseline benchmark on macOS arm64: cold start, idle memory, trimmed-runtime modules, package sizes, and design inputs for `haru build` (zh-CN).
 
 ---
 

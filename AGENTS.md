@@ -4,7 +4,7 @@ Haruhikage (**"Bring Sunlight to Spring"**) builds native desktop apps with Java
 
 ## Hard rules
 
-- **Scope Discipline:** Current milestone is **v0.1** (Frontend-Backend Fusion on macOS, validated with [ani-rss](https://github.com/wushuo894/ani-rss) — see `README.md` for the full roadmap). Implement only what the active milestone requires; keep public APIs minimal and `MyGo`-inspired (`Haru.bind`, `Haru.app()`, `HaruSpring.run(...)`), and avoid premature abstraction.
+- **Scope Discipline:** Current milestone is **v0.1.1** (macOS deliverable packaging, default app menu, startup transition, WebView downloads, JDK 25 AOT cache and memory tuning, reproducible benchmarks — see `README.md` for the full roadmap). Implement only what the active milestone requires; keep public APIs minimal and `MyGo`-inspired (`Haru.bind`, `Haru.app()`, `HaruSpring.run(...)`), and avoid premature abstraction.
 - **Branding & Trademark Guardrails:**
   - Never create packages under `org.springframework.*` or prefix modules with `spring-boot-starter-*` (always `haruhikage-spring-boot-starter`).
   - Keep `README.md` focused on product value; do not add implementation-locked slogans such as `"Pure Java (FFM), no JNI."`.
@@ -46,6 +46,7 @@ mvn -pl haruhikage-core -Dtest=ClassName test    # Run a single test class
 - `docs/core.md` — `haruhikage-core` architecture: layering, public API, threading and native-memory rules, the navigation policy, the macOS JVM flags (`-XstartOnFirstThread`, `--enable-native-access=ALL-UNNAMED`), and test setup.
 - `docs/spring-boot-starter.md` — `haruhikage-spring-boot-starter` usage: the `HaruSpring.run(...)` entry point, desktop defaults, thread model, exit behavior, fallback behavior, and test setup.
 - `docs/validation/ani-rss.md` — v0.1 end-to-end validation with ani-rss: reproducible steps, the two-file diff, acceptance evidence, known limitations, and ani-rss's own issues.
+- `docs/validation/ani-rss-benchmark.md` — v0.1.1 baseline benchmark of ani-rss on macOS arm64: measurement method, cold-start and idle-memory results across plain JAR / Haruhikage / GC tuning / AOT cache / `jlink` + `jpackage`, trimmed-runtime modules, package sizes, and design inputs for `haru build`.
 
 ## Conventions
 
